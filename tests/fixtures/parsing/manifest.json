@@ -1,0 +1,22 @@
+{
+  "normal.pdf": {
+    "kind": "text_pdf",
+    "expected": "Travel allowance limit is 600 CNY."
+  },
+  "scanned.pdf": {
+    "kind": "scanned_pdf",
+    "expected": "SCANNED INVOICE TOTAL 600 CNY"
+  },
+  "policy.docx": {
+    "kind": "word_table",
+    "expected": "Beijing"
+  },
+  "roadmap.pptx": {
+    "kind": "slides",
+    "expected": "Project Nebula"
+  },
+  "budget.xlsx": {
+    "kind": "multi_sheet_excel",
+    "expected": "Finance"
+  }
+}
