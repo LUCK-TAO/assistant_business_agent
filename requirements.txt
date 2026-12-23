@@ -1,0 +1,12 @@
+fastapi
+fastembed
+httpx
+pytest
+python-multipart
+uvicorn[standard]
+celery[redis]>=5.6,<5.7
+minio>=7.2.20,<8
+psycopg[binary]>=3.2,<4
+docling[easyocr]>=2.60,<3
+reportlab>=4,<5
+

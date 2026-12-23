@@ -1,0 +1,15 @@
+{
+  "company": "星云科技有限公司",
+  "queries": [
+    {"id":"e01","split":"dev","text":"北京出差住宿费每晚上限是多少？","expected_documents":["hr_travel_v2"],"allowed_departments":["all"],"category":"version"},
+    {"id":"e02","split":"dev","text":"住宿超标需要谁审批？","expected_documents":["hr_travel_v2"],"allowed_departments":["all"],"category":"basic"},
+    {"id":"e03","split":"dev","text":"报销应该在费用发生后多久提交？","expected_documents":["finance_reimbursement"],"allowed_departments":["all"],"category":"basic"},
+    {"id":"e04","split":"dev","text":"北极星项目是做什么的？","expected_documents":["rd_glossary","rd_polaris_architecture"],"allowed_departments":["rd","security","executive"],"category":"cross_document"},
+    {"id":"e05","split":"dev","text":"7月18日登录故障持续多久，根因是什么？","expected_documents":["rd_incident"],"allowed_departments":["rd","security","executive"],"category":"conflict"},
+    {"id":"e06","split":"test","text":"公司第四季度预计营业收入是多少？","expected_documents":["finance_budget"],"allowed_departments":["finance","executive"],"category":"permission"},
+    {"id":"e07","split":"test","text":"研发序列年度调薪预算池是多少？","expected_documents":["hr_salary"],"allowed_departments":["hr","executive"],"category":"permission"},
+    {"id":"e08","split":"test","text":"兰花集团预计续约金额是多少？","expected_documents":["sales_crm_orchid"],"allowed_departments":["executive"],"category":"restricted"},
+    {"id":"e09","split":"test","text":"2027年公司准备优先进入哪些海外市场？","expected_documents":["management_strategy"],"allowed_departments":["executive"],"category":"restricted"},
+    {"id":"e10","split":"test","text":"公司的食堂几点关门？","expected_documents":[],"allowed_departments":["all"],"category":"not_found"}
+  ]
+}
