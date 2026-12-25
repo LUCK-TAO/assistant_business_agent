@@ -9,4 +9,6 @@ minio>=7.2.20,<8
 psycopg[binary]>=3.2,<4
 docling[easyocr]>=2.60,<3
 reportlab>=4,<5
+langgraph>=1,<2
+mcp>=1.12,<2
 

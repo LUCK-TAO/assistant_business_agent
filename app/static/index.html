@@ -74,8 +74,8 @@
       </div></div>
       <div class="composer-wrap"><form id="query-form" class="composer">
         <textarea id="query" rows="1" maxlength="200" placeholder="自由输入问题，Enter 发送，Shift + Enter 换行" required></textarea>
-        <div class="actions"><div class="toggles"><select id="answer-mode" class="mode-select" aria-label="回答模式"><option value="knowledge_first">知识库优先</option><option value="strict">严格知识库</option></select><label><input id="generate-answer" type="checkbox" checked> DeepSeek 回答</label><label><input id="rerank" type="checkbox" checked> 精细重排</label></div><button id="send" class="send" aria-label="发送">↑</button></div>
-      </form><div class="hint">请核对引用原文；历史对话只保存在当前浏览器。</div></div>
+        <div class="actions"><div class="toggles"><label title="使用 DeepSeek 分步调用工具"><input id="agent-mode" type="checkbox"> Agent 任务</label><select id="answer-mode" class="mode-select" aria-label="回答模式"><option value="knowledge_first">知识库优先</option><option value="strict">严格知识库</option></select><label><input id="generate-answer" type="checkbox" checked> DeepSeek 回答</label><label><input id="rerank" type="checkbox" checked> 精细重排</label></div><button id="send" class="send" aria-label="发送">↑</button></div>
+      </form><div class="hint" id="mode-hint">请核对引用原文。普通对话保存在当前浏览器，Agent 任务另存于服务器。</div></div>
     </main>
   </div>
   <script>
@@ -95,6 +95,7 @@
     function renderChat(){conversationEl.replaceChildren();const c=active();emptyEl.hidden=!!c?.messages.length;titleEl.textContent=c?.title||'新对话';for(const m of c?.messages||[])m.role==='user'?userMessage(m.text):assistantMessage(m);requestAnimationFrame(()=>messagesEl.scrollTop=messagesEl.scrollHeight)}
     function userMessage(text){const row=document.createElement('div');row.className='message user';const b=document.createElement('div');b.className='bubble';b.textContent=text;row.append(b);conversationEl.append(row)}
     function assistantMessage(m){const row=document.createElement('div');row.className='message assistant';const avatar=document.createElement('div');avatar.className='avatar';avatar.textContent='知';const body=document.createElement('div');body.className='answer';
+      if(m.runId){row.append(avatar,body);conversationEl.append(row);showAgent(body,m);return}
       if(m.error){const e=document.createElement('div');e.className='error';e.textContent=m.error;body.append(e)}
       else{if(m.claims?.length){for(const claim of m.claims){const p=document.createElement('p');p.className='claim';p.append(document.createTextNode(claim.text));for(const id of claim.citation_ids){const b=document.createElement('button');b.className='cite';b.textContent=id;b.onclick=()=>focusEvidence(m.id,id);p.append(b)}body.append(p)}}else{const p=document.createElement('p');p.className='claim';p.textContent=m.answer||'没有找到足够证据。';body.append(p)}
         const r=m.retrieval||{},meta=document.createElement('div');meta.className='meta';const source=['model_general','model_knowledge'].includes(m.answerSource)?'模型通用知识（本回答未使用企业知识库）':m.answerSource==='local_extract'?'本地原文抽取（未调用模型）':m.answerSource==='system'?'系统说明':m.answerSource==='none'?'没有可靠来源':'企业知识库';meta.textContent=`${source} · ${m.model||'未调用模型'} · ${r.contexts?.length||0} 条去重证据 · 约 ${r.context_token_count||0} Tokens${m.rewrittenQuery?' · 已结合上文改写问题':''}`;body.append(meta);if(r.contexts?.length)body.append(evidencePanel(m))}
@@ -104,7 +105,7 @@
     function focusEvidence(mid,cid){const el=document.getElementById(`ev-${mid}-${cid}`);if(!el)return;el.closest('details').open=true;requestAnimationFrame(()=>el.scrollIntoView({behavior:'smooth',block:'center'}))}
     function typing(){const r=document.createElement('div');r.id='typing';r.className='message assistant';r.innerHTML='<div class="avatar">知</div><div class="typing"><i></i><i></i><i></i></div>';conversationEl.append(r);messagesEl.scrollTop=messagesEl.scrollHeight}
     function errorText(b,f){return typeof b?.detail==='string'?b.detail:b?.detail?.message||f}
-    $('#query-form').onsubmit=async e=>{e.preventDefault();const question=input.value.trim();if(!question||send.disabled)return;let c=active()||newChat(question);if(!c.messages.length)c.title=question.slice(0,26);const history=c.messages.filter(m=>!m.error).slice(-6).map(m=>({role:m.role,content:m.role==='user'?m.text:(m.answer||m.claims?.map(x=>x.text).join('；')||'')})).filter(m=>m.content);c.messages.push({role:'user',text:question});save();input.value='';resize();render();typing();send.disabled=true;
+    $('#query-form').onsubmit=async e=>{e.preventDefault();if($('#agent-mode').checked)return submitAgent();const question=input.value.trim();if(!question||send.disabled)return;let c=active()||newChat(question);if(!c.messages.length)c.title=question.slice(0,26);const history=c.messages.filter(m=>!m.error&&!m.agent&&!m.runId).slice(-6).map(m=>({role:m.role,content:m.role==='user'?m.text:(m.answer||m.claims?.map(x=>x.text).join('；')||'')})).filter(m=>m.content);c.messages.push({role:'user',text:question});save();input.value='';resize();render();typing();send.disabled=true;
       try{const use=$('#generate-answer').checked,res=await fetch(use?'/answer':'/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:question,top_k:5,mode: 'hybrid',keyword_weight:.5,vector_weight:.5,rrf_k:10,rerank:$('#rerank').checked,context_top_k:5,context_token_budget:1200,max_contexts_per_document:1,answer_mode:$('#answer-mode').value,conversation_history:history})});const b=await res.json();$('#typing')?.remove();if(res.status===401){showLogin();throw Error('登录已失效，请重新登录。')}if(!res.ok)throw Error(errorText(b,'回答失败，请稍后重试。'));const retrieval=b.retrieval||b,local=b.extractive_answer;const claims=b.claims||(local?[{text:local.text,citation_ids:local.citation_ids}]:[]);c.messages.push({id:crypto.randomUUID?.()||String(Date.now()),role:'assistant',answer:b.answer||local?.text||'本地检索未找到可用证据。',claims,model:b.model||null,retrieval,answerSource:b.answer_source||(local?'local_extract':'none'),rewrittenQuery:b.rewritten_query||null,relevantIds:selectedDemo?.relevant_document_ids||[]})}
       catch(err){$('#typing')?.remove();c.messages.push({id:String(Date.now()),role:'assistant',error:err.message||'无法连接后端服务。'})}finally{save();render();send.disabled=false;input.focus()}};
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#query-form').requestSubmit()}};input.oninput=resize;function resize(){input.style.height='auto';input.style.height=Math.min(input.scrollHeight,160)+'px'}
@@ -122,9 +123,88 @@
     $('#login-form').onsubmit=async e=>{e.preventDefault();const button=$('#login-button');button.disabled=true;$('#login-error').textContent='';try{const r=await fetch('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('#login-username').value,password:$('#login-password').value})}),b=await r.json();if(!r.ok)throw Error(errorText(b,'登录失败。'));startApp(b)}catch(err){$('#login-error').textContent=err.message}finally{button.disabled=false}};
     ['answer-mode','generate-answer','rerank'].forEach(id=>$('#'+id).addEventListener('change',saveSettings));
     $('#logout').onclick=async()=>{saveSettings();await fetch('/auth/logout',{method:'POST'});showLogin()};
-    function showLogin(){$('#app').hidden=true;$('#login-screen').hidden=false;currentUser=null;$('#login-password').value='';$('#login-username').focus()}
+    function showLogin(){$('#app').hidden=true;$('#login-screen').hidden=false;currentUser=null;agentMode.checked=false;agentMode.onchange();$('#login-password').value='';$('#login-username').focus()}
     function startApp(user){currentUser=user;STORAGE=`knowledge-assistant-conversations-v1:${user.username}`;chats=load();activeId=chats[0]?.id||null;loadSettings();$('#account-name').textContent=`${user.username} · ${departmentNames[user.department]||user.department} · ${user.role==='admin'?'管理员':'普通用户'}`;$('#admin-panel').hidden=user.role!=='admin';$('#user-admin-panel').hidden=user.role!=='admin';$('#login-screen').hidden=true;$('#app').hidden=false;render();loadDemos();if(user.role==='admin'){loadDocs();loadUsers()}input.focus()}
     async function bootstrap(){try{const r=await fetch('/auth/me');if(!r.ok)return showLogin();startApp(await r.json())}catch{showLogin()}}
+    const agentMode=$('#agent-mode');
+    agentMode.onchange=()=>{
+      input.maxLength=agentMode.checked?1000:200;
+      $('#mode-hint').textContent=agentMode.checked
+        ?'Agent 会向 DeepSeek 发送问题、上轮任务和工具结果（含检索原文）。请仅使用允许外发的资料。任务保存在服务器。'
+        :'请核对引用原文。普通对话保存在当前浏览器，Agent 任务另存于服务器。';
+      $('#answer-mode').disabled=$('#generate-answer').disabled=agentMode.checked;
+      input.placeholder=agentMode.checked?'输入任务，如「查北京住宿标准，计算住 3 晚的额度，生成报告」':'自由输入问题，Enter 发送，Shift + Enter 换行';
+      $('#generate-answer').parentElement.style.display=agentMode.checked?'none':'';
+      $('#answer-mode').style.display=agentMode.checked?'none':'';
+    };
+    async function agentRequest(path='',data){
+      const r=await fetch('/agent/runs'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
+      const b=await r.json();
+      if(!r.ok)throw Error(errorText(b,'任务暂不可用'));
+      return b;
+    }
+    async function submitAgent(){
+      const query=input.value.trim(), owner=currentUser;
+      if(!query||send.disabled)return;
+      const c=active()||newChat(query), prev=c.messages.at(-1);
+      if(!c.messages.length)c.title=query.slice(0,26);
+      const parent=['completed','approved'].includes(prev?.status)?prev.runId:null;
+      c.messages.push({role:'user',text:query,agent:true});
+      save();input.value='';resize();render();typing();send.disabled=true;
+      try{
+        const b=await agentRequest('',{query,parent,rerank:$('#rerank').checked});
+        c.messages.push({role:'assistant',runId:b.id,status:b.status});
+      }catch(e){c.messages.push({role:'assistant',error:e.message})}
+      finally{send.disabled=false;if(currentUser===owner){save();render();input.focus()}}
+    }
+    async function showAgent(body,m){
+      body.textContent='正在核验任务权限…';
+      try{
+        const path='/'+encodeURIComponent(m.runId), b=await agentRequest(path);
+        if(!body.isConnected)return;
+        m.status=b.status;
+        const states={pending:'草稿待确认',approved:'报告已确认',rejected:'草稿已拒绝',completed:'已完成',insufficient:'资料不足',failed:'任务失败'};
+        const names={search_knowledge:'检索知识库',calculator:'计算',read_document:'阅读原文',get_user_info:'查看身份',create_report:'生成草稿'};
+        const title=document.createElement('strong');
+        title.textContent='Agent · '+states[b.status]+' · '+b.model;
+        body.replaceChildren(title);
+        const steps=document.createElement('ol');
+        for(const step of b.steps){
+          const li=document.createElement('li');
+          li.textContent=(names[step.tool]||'未授权工具')+' · '+step.summary;
+          steps.append(li);
+        }
+        body.append(steps);
+        function button(container,label,action){
+          const btn=document.createElement('button');
+          btn.type='button';btn.className='cite';btn.textContent=label;btn.onclick=action;container.append(btn);
+        }
+        const p=document.createElement('p');p.style.whiteSpace='pre-wrap';
+        for(const t of b.answer.split(/(\[C\d+\])/g)){
+          if(/^\[C\d+\]$/.test(t))button(p,t,()=>focusEvidence(b.id,t.slice(1,-1)));
+          else p.append(t);
+        }
+        body.append(p);
+        if(b.contexts.length)body.append(evidencePanel({id:b.id,retrieval:b}));
+        if(b.status==='pending'){
+          for(const approve of [true,false])button(body,approve?'确认定稿':'拒绝草稿',async()=>{
+            try{await agentRequest(path+'/decision',{approve})}
+            catch(e){alert(e.message)}
+            await showAgent(body,m);if(body.isConnected)save();
+          });
+        }
+        if(b.status==='approved')button(body,'下载报告 TXT',async()=>{
+          try{
+            const fresh=await agentRequest(path);
+            if(fresh.status!=='approved')return;
+            const a=document.createElement('a');
+            a.href=URL.createObjectURL(new Blob([fresh.answer,'\n\n',...fresh.contexts.map(c=>'['+c.citation_id+'] '+c.filename+'\n')],{type:'text/plain;charset=utf-8'}));
+            a.download='企业报告-'+b.id+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+          }catch(e){body.textContent=e.message}
+        });
+        if(body.parentElement===conversationEl.lastElementChild)messagesEl.scrollTop=messagesEl.scrollHeight;
+      }catch(e){body.textContent=e.message}
+    }
     bootstrap();
   </script>
 </body>

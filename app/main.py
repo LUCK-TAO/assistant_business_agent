@@ -9,6 +9,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse
+from app import agent
 
 from app.chunking import blocks_from_text, chunk_blocks, chunk_text
 from app.auth import (
@@ -136,6 +137,7 @@ app.state.auth_store = AuthStore(
     admin_department=os.environ.get("ADMIN_DEPARTMENT", "executive"),
     user_department=os.environ.get("USER_DEPARTMENT", "rd"),
 )
+app.state.agent_runs = agent.RunStore(os.environ["DATABASE_URL"])
 SESSION_COOKIE = "knowledge_assistant_session"
 
 
@@ -205,6 +207,46 @@ def require_admin(user: AuthUser = Depends(require_user)) -> AuthUser:
             detail="只有管理员可以管理知识库文档。",
         )
     return user
+
+
+def public_run(run):
+    return {k: v for k, v in run.items() if k not in ("scope", "sources")}
+
+
+def owned_run(state, uid, user):
+    run = state.agent_runs.get(uid, user.id)
+    agent.validate_access(run, user, state.document_store)
+    return run
+
+
+@app.post("/agent/runs", tags=["Agent"], summary="执行多步任务，返回工具记录和证据")
+def start_run(goal: agent.Goal, request: Request, user: AuthUser = Depends(require_user)):
+    state = request.app.state
+    parent = owned_run(state, goal.parent, user) if goal.parent else None
+    if parent and parent["status"] not in ("approved", "completed"):
+        raise HTTPException(409, "只能接续已完成的任务")
+    run = agent.execute(
+        goal, user, state.document_store, lambda: require_user(request, state.auth_store),
+        lambda q: query_documents(q, state.document_store, state.embedding_provider,
+                                  state.reranker_provider, user),
+        state.llm_provider, parent,
+    )
+    state.agent_runs.save(run, user.id)
+    return public_run(run)
+
+
+@app.get("/agent/runs/{uid}", tags=["Agent"], summary="重新校验权限并查看本人任务")
+def view_run(uid: UUID, request: Request, user: AuthUser = Depends(require_user)):
+    return public_run(owned_run(request.app.state, uid, user))
+
+
+@app.post("/agent/runs/{uid}/decision", tags=["Agent"], summary="确认或拒绝本人报告草稿")
+def decide_run(uid: UUID, decision: agent.Decision, request: Request,
+               user: AuthUser = Depends(require_user)):
+    state = request.app.state
+    owned_run(state, uid, user)
+    status = "approved" if decision.approve else "rejected"
+    return public_run(state.agent_runs.decide(uid, user.id, status))
 
 
 @app.post("/auth/login", response_model=CurrentUserResponse, tags=["系统"])
